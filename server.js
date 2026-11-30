@@ -64,13 +64,11 @@ app.use('/', createProxyMiddleware({
   changeOrigin: true,
   followRedirects: true,
   onProxyReq: (proxyReq, req) => {
-    // Strip bloated forwarding headers and internal proxy cookies before sending
     proxyReq.removeHeader('x-forwarded-for');
     proxyReq.removeHeader('x-forwarded-host');
     proxyReq.removeHeader('x-forwarded-proto');
     proxyReq.removeHeader('via');
-    
-    // Clean out our own auth/target cookies so the destination server doesn't reject them
+
     if (req.headers.cookie) {
       const cleanedCookies = req.headers.cookie
         .split(';')
@@ -92,6 +90,6 @@ app.use('/', createProxyMiddleware({
   }
 }));
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`Proxy server running on port ${PORT}`);
 });
