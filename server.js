@@ -4,8 +4,6 @@ const { createProxyMiddleware } = require('http-proxy-middleware');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-
-// Uses Render's Environment Variable if set, otherwise falls back to this string
 const SECRET_KEY = process.env.SECRET_KEY || 'my-secret-pass';
 
 app.use(cookieParser());
@@ -35,12 +33,10 @@ app.get('/', (req, res, next) => {
     if (!target.startsWith('http://') && !target.startsWith('https://')) {
       target = 'https://' + target;
     }
-    // Save the active target site in a cookie so relative assets (/style.css, /logo.png) work automatically
     res.cookie('proxy_target', target, { httpOnly: true, secure: true, sameSite: 'lax' });
     return res.redirect('/');
   }
 
-  // If no target site is active yet, show the search bar
   if (!req.cookies.proxy_target) {
     return res.send(`
       <html><body style="font-family:sans-serif;padding:2rem;">
@@ -56,7 +52,7 @@ app.get('/', (req, res, next) => {
   next();
 });
 
-// 3. Reset Route (visit /reset to go back to the search bar)
+// 3. Reset Route
 app.get('/reset', (req, res) => {
   res.clearCookie('proxy_target');
   res.redirect('/');
@@ -67,8 +63,27 @@ app.use('/', createProxyMiddleware({
   router: (req) => req.cookies.proxy_target,
   changeOrigin: true,
   followRedirects: true,
+  onProxyReq: (proxyReq, req) => {
+    // Strip bloated forwarding headers and internal proxy cookies before sending
+    proxyReq.removeHeader('x-forwarded-for');
+    proxyReq.removeHeader('x-forwarded-host');
+    proxyReq.removeHeader('x-forwarded-proto');
+    proxyReq.removeHeader('via');
+    
+    // Clean out our own auth/target cookies so the destination server doesn't reject them
+    if (req.headers.cookie) {
+      const cleanedCookies = req.headers.cookie
+        .split(';')
+        .filter(c => !c.trim().startsWith('proxy_auth=') && !c.trim().startsWith('proxy_target='))
+        .join(';');
+      if (cleanedCookies) {
+        proxyReq.setHeader('cookie', cleanedCookies);
+      } else {
+        proxyReq.removeHeader('cookie');
+      }
+    }
+  },
   onProxyRes: (proxyRes) => {
-    // Remove headers that block pages from loading inside a proxy
     delete proxyRes.headers['content-security-policy'];
     delete proxyRes.headers['x-frame-options'];
   },
