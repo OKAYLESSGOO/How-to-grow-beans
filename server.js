@@ -62,7 +62,7 @@ app.get('/reset', (req, res) => {
 app.use('/', createProxyMiddleware({
   router: (req) => req.cookies.proxy_target,
   changeOrigin: true,
-  followRedirects: true,
+  followRedirects: false, // Prevents ERR_HTTP_HEADERS_SENT crash on Node 24
   onProxyReq: (proxyReq, req) => {
     proxyReq.removeHeader('x-forwarded-for');
     proxyReq.removeHeader('x-forwarded-host');
@@ -81,12 +81,27 @@ app.use('/', createProxyMiddleware({
       }
     }
   },
-  onProxyRes: (proxyRes) => {
+  onProxyRes: (proxyRes, req, res) => {
     delete proxyRes.headers['content-security-policy'];
     delete proxyRes.headers['x-frame-options'];
+
+    // If the target site issues a redirect, update our target cookie safely
+    if (proxyRes.headers['location']) {
+      try {
+        const currentTarget = req.cookies.proxy_target;
+        const nextUrl = new URL(proxyRes.headers['location'], currentTarget);
+        res.cookie('proxy_target', nextUrl.origin, { httpOnly: true, secure: true, sameSite: 'lax' });
+        proxyRes.headers['location'] = nextUrl.pathname + nextUrl.search;
+      } catch (e) {
+        // Ignore malformed redirect URLs
+      }
+    }
   },
   onError: (err, req, res) => {
-    res.status(500).send('Proxy Error: ' + err.message);
+    // Only send an error response if headers haven't already been sent
+    if (!res.headersSent) {
+      res.status(500).send('Proxy Error: ' + err.message);
+    }
   }
 }));
 
